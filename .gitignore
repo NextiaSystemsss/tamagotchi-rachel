@@ -1,0 +1,14 @@
+# Artefactos de test / temporales
+.playwright-mcp/
+*.log
+inicio.png
+memory.png
+
+# Sistema
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Editores
+.vscode/
+.idea/

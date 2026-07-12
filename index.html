@@ -1,0 +1,191 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <meta name="theme-color" content="#87CEEB"> <!-- Color azul celeste para la barra de navegación -->
+    <title>Tamagotchi Rachel</title>
+    <link rel="apple-touch-icon" href="icon.png">
+    <link rel="icon" type="image/png" href="icon.png">
+    <link rel="manifest" href="manifest.json">
+    <link rel="stylesheet" href="styles.css">
+    <style>
+        /* Estilos inline para asegurar que el modal de aniversario esté oculto */
+        #date-check {
+            display: none !important;
+            visibility: hidden !important;
+            opacity: 0 !important;
+            z-index: -999 !important;
+            position: absolute !important;
+            pointer-events: none !important;
+        }
+        
+        /* Animación de carga para mejorar la experiencia inicial */
+        @keyframes fadeIn {
+            from { opacity: 0; }
+            to { opacity: 1; }
+        }
+        
+        body {
+            animation: fadeIn 0.5s ease-in;
+        }
+        
+        #pet-sprite {
+            transition: all 0.3s ease;
+        }
+        
+        .action-btn {
+            transition: transform 0.2s ease;
+        }
+        
+        .action-btn:active {
+            transform: scale(0.95);
+        }
+        
+        /* Pantalla de carga */
+        #loading-screen {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background-color: #87CEEB;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            z-index: 9999;
+            transition: opacity 0.5s ease;
+        }
+        
+        .loading-spinner {
+            width: 50px;
+            height: 50px;
+            border: 5px solid rgba(255, 255, 255, 0.3);
+            border-radius: 50%;
+            border-top-color: #fff;
+            animation: spin 1s ease-in-out infinite;
+            margin-bottom: 20px;
+        }
+        
+        @keyframes spin {
+            to { transform: rotate(360deg); }
+        }
+        
+        #loading-screen p {
+            color: white;
+            font-size: 18px;
+            font-weight: bold;
+        }
+    </style>
+</head>
+<body>
+    <div id="game-container">
+        <div id="status-bar">
+            <div class="status-item">
+                <div class="status-label">🍽️ Hambre</div>
+                <div class="status-value">
+                    <div class="status-fill" id="hunger-bar"></div>
+                </div>
+            </div>
+            <div class="status-item">
+                <div class="status-label">😊 Felicidad</div>
+                <div class="status-value">
+                    <div class="status-fill" id="happiness-bar"></div>
+                </div>
+            </div>
+            <div class="status-item">
+                <div class="status-label">⚡ Energía</div>
+                <div class="status-value">
+                    <div class="status-fill" id="energy-bar"></div>
+                </div>
+            </div>
+        </div>
+         <!-- NUEVO: indicador de experiencia y nivel entre barras y sprite -->
+        <div id="experience-text" class="experience-text" style="margin:10px auto 10px auto; text-align:center;">
+        Nivel: 1 (0 exp)
+        </div>
+        
+        <div id="pet-container">
+            <div id="pet-sprite"></div>
+            <div id="pet-name">Rachel Bunny</div>
+            <div id="message-bubble" class="hidden"></div>
+        </div>
+        
+        <div id="action-buttons">
+            <button id="feed-btn" class="action-btn">
+                <span class="btn-icon">🥕</span>
+                <span class="btn-text">Alimentar</span>
+            </button>
+            <button id="play-btn" class="action-btn">
+                <span class="btn-icon">🎮</span>
+                <span class="btn-text">Jugar</span>
+            </button>
+            <button id="sleep-btn" class="action-btn">
+                <span class="btn-icon">💤</span>
+                <span class="btn-text">Dormir abrazaditos</span>
+            </button>
+            <button id="special-btn" class="action-btn">
+                <span class="btn-icon">💌</span>
+                <span class="btn-text">Mensaje</span>
+            </button>
+        </div>
+        </div>
+    </div>
+    
+    <div id="date-check" class="hidden">
+        <div id="anniversary-message"></div>
+        <button id="close-anniversary">Cerrar</button>
+    </div>
+    
+    <!-- Mensaje de carga -->
+    <div id="loading-screen">
+        <div class="loading-spinner"></div>
+        <p>Cargando a Rachel Bunny...</p>
+    </div>
+    
+    <!-- Cargamos el archivo JavaScript con defer para mejorar el rendimiento -->
+    <script src="tamagotchi.js" defer></script>
+    
+    <!-- Script inline para gestionar la pantalla de carga -->
+    <script>
+        document.addEventListener('DOMContentLoaded', function() {
+            // Ocultar pantalla de carga cuando todo esté listo
+            setTimeout(function() {
+                const loadingScreen = document.getElementById('loading-screen');
+                if (loadingScreen) {
+                    loadingScreen.style.opacity = '0';
+                    setTimeout(function() {
+                        loadingScreen.style.display = 'none';
+                    }, 500);
+                }
+            }, 1000);
+            
+            // Prevenir comportamientos no deseados en dispositivos táctiles
+            document.addEventListener('touchmove', function(e) {
+                // Permitir scroll/interacción dentro de zonas de juego y del álbum
+                var okIds = ['snake-game-board', 'flappy-game-container', 'memory-game-board', 'album-content'];
+                var el = e.target;
+                while (el) {
+                    if (el.id && okIds.indexOf(el.id) !== -1) return;
+                    el = el.parentElement;
+                }
+                e.preventDefault();
+            }, { passive: false });
+        });
+        
+        // Función para reiniciar (solo para desarrollo)
+        function resetAllData() {
+            if (confirm('¿Estás seguro/a de querer reiniciar todo el progreso? Esta acción no se puede deshacer.')) {
+                localStorage.removeItem('rachelTamagotchiState');
+                localStorage.removeItem('rachelTamagotchiRewards');
+                alert('¡Datos reiniciados! Recarga la página para ver los cambios.');
+                location.reload();
+            }
+        }
+    </script>
+</body>
+</html>
