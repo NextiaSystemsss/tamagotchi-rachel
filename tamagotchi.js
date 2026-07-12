@@ -1503,10 +1503,13 @@ function playSnakeGame() {
         clearInterval(gameInterval);
         document.removeEventListener('keydown', handleKeyPress);
         document.body.removeChild(gameContainer);
-        
-        // Dar experiencia según puntuación
-        addExperience(score * 3);
-        
+
+        // Dar experiencia según puntuación SOLO si el juego seguía vivo
+        // (si ya hubo game over, gameOver() ya la otorgó — evita doble recompensa)
+        if (gameRunning) {
+            addExperience(score * 3);
+        }
+
         finishPlaying(true);
     });
     
@@ -2247,10 +2250,12 @@ function checkSurpriseEvent(force = false) {
         // Probabilidad de que ocurra hoy al abrir (35%)
         if (!force && Math.random() > 0.35) return;
 
-        localStorage.setItem('rachelLastSurprise', todayStr);
+        // No interrumpir el sueño (y NO gastar el evento del día: podrá salir al despertar)
+        if (gameState.isSleeping) return;
 
         setTimeout(() => {
-            if (gameState.isSleeping) return; // no interrumpir el sueño
+            if (gameState.isSleeping) return; // por si se durmió en estos 4 segundos (no gasta el día)
+            localStorage.setItem('rachelLastSurprise', todayStr);
             showMessage(getRandomMessage(surpriseMessages), 7000);
             launchHearts();
             launchConfetti(40);
@@ -2346,8 +2351,10 @@ function loadGameState() {
         }
     }
 
-    // --- AQUI SIEMPRE RESETEA EL ESTADO DE JUEGO ---
+    // --- AQUI SIEMPRE RESETEA LOS ESTADOS TRANSITORIOS ---
+    // (isSleeping sí se conserva a propósito: si la dejaste durmiendo, sigue durmiendo)
     gameState.isPlaying = false;
+    gameState.isEating = false;
 }
 
 // Función para reiniciar el estado del juego
@@ -2547,18 +2554,23 @@ function initGame() {
     }
 }
 
+// Flag para evitar que cleanup() re-guarde el estado tras un reset intencionado
+let isResetting = false;
+
 // Función de limpieza cuando se cierra la página
 function cleanup() {
     console.log("Limpiando recursos antes de cerrar...");
-    
+
     // Limpiar todos los temporizadores
     Object.values(timers).forEach(timer => {
         if (timer) clearInterval(timer);
     });
-    
-    // Guardar estado final
-    saveGameState();
-    saveRewardsState();
+
+    // Guardar estado final (salvo que estemos reseteando: si no, el reset no funcionaría)
+    if (!isResetting) {
+        saveGameState();
+        saveRewardsState();
+    }
 }
 
 // Event listeners para el ciclo de vida de la página
@@ -2585,9 +2597,10 @@ function debugInfo() {
 // Función para reiniciar todo (solo para desarrollo)
 function resetAllData() {
     if (confirm('¿Estás seguro/a de querer reiniciar todo el progreso? Esta acción no se puede deshacer.')) {
+        isResetting = true; // evita que cleanup() re-guarde el estado al recargar
         localStorage.removeItem('rachelTamagotchiState');
         localStorage.removeItem('rachelTamagotchiRewards');
-        alert('¡Datos reiniciados! Recarga la página para ver los cambios.');
+        localStorage.removeItem('rachelLastSurprise');
         location.reload();
     }
 }
