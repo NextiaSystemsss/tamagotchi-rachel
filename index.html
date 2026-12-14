@@ -179,5 +179,42 @@
         
         // resetAllData() está definida en tamagotchi.js (evitamos duplicarla aquí)
     </script>
+
+    <!-- Contador de aperturas (sin cookies ni datos personales).
+         Solo suma 1 a un contador por día y por origen: icono de la pantalla de inicio o navegador.
+         Para que un móvil deje de contar, abrir la web una vez con #no-contar al final de la dirección
+         (y con #contar para que vuelva a contar). -->
+    <script>
+        (function () {
+            var BASE = 'https://abacus.jasoncameron.dev/hit/tmgbdd3ab740c/';
+
+            if (location.hash === '#no-contar') { try { localStorage.setItem('noContarVisitas', '1'); } catch (e) {} }
+            if (location.hash === '#contar') { try { localStorage.removeItem('noContarVisitas'); } catch (e) {} }
+
+            function contarApertura() {
+                try {
+                    if (!/github\.io$/.test(location.hostname)) return;   // no contar pruebas en local
+                    if (localStorage.getItem('noContarVisitas') === '1') return;
+                    var desdeIcono = window.matchMedia('(display-mode: standalone)').matches ||
+                                     window.navigator.standalone === true;
+                    var origen = desdeIcono ? 'icono' : 'navegador';
+                    var d = new Date();
+                    var dia = d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2);
+                    fetch(BASE + 'total-' + origen, { mode: 'no-cors', keepalive: true }).catch(function () {});
+                    fetch(BASE + 'dia-' + dia + '-' + origen, { mode: 'no-cors', keepalive: true }).catch(function () {});
+                } catch (e) { /* el contador nunca debe romper la app */ }
+            }
+
+            contarApertura();
+
+            // Si la app vuelve del segundo plano tras más de 15 minutos, contarlo también como apertura
+            var ocultaDesde = null;
+            document.addEventListener('visibilitychange', function () {
+                if (document.hidden) { ocultaDesde = Date.now(); return; }
+                if (ocultaDesde && Date.now() - ocultaDesde > 15 * 60 * 1000) contarApertura();
+                ocultaDesde = null;
+            });
+        })();
+    </script>
 </body>
 </html>
