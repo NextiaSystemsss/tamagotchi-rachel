@@ -512,9 +512,9 @@ body {
     }
 }
 
-/* Snake en pantallas bajas (iPhone SE/8, ~667px de alto): compactar para que
+/* Snake en pantallas bajas (iPhone SE/8 y 8 Plus, hasta ~736px de alto): compactar para que
    el botón "Terminar Juego" no quede cortado por debajo */
-@media (max-height: 720px) {
+@media (max-height: 780px) {
     #snake-game-container { padding: 14px !important; max-height: 98vh !important; }
     #snake-game-container h2 { margin: 0 0 6px !important; font-size: 1.3em; }
     #snake-game-container > p { display: none; }

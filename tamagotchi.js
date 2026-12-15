@@ -357,6 +357,8 @@ function updateStatusBars() {
     // Cambia sprite según estado actual
     if (gameState.isSleeping) {
         changeSprite(PET_STATES.SLEEPING);
+    } else if (gameState.isEating || gameState.isPlaying) {
+        // No pisar la animación de comer o de jugar: al terminar se vuelve a llamar a esta función
     } else if (gameState.hunger <= CONFIG.sadThreshold ||
         gameState.happiness <= CONFIG.sadThreshold ||
         gameState.energy <= CONFIG.sadThreshold) {
@@ -402,13 +404,12 @@ function addExperience(amount) {
     }
 }
 
-// Desbloquea una imagen cada 10 puntos de experiencia
+// Desbloquea cada recuerdo al llegar a la experiencia que pide (la misma que enseña el álbum)
 function checkUnlockedImages() {
-    const toUnlock = Math.floor(REWARDS_SYSTEM.experience / 10);
     const newlyUnlocked = [];
-    for (let i = 0; i < toUnlock && i < REWARDS_SYSTEM.availableImages.length; i++) {
+    for (let i = 0; i < REWARDS_SYSTEM.availableImages.length; i++) {
         const image = REWARDS_SYSTEM.availableImages[i];
-        if (!REWARDS_SYSTEM.unlockedImages.includes(image.id)) {
+        if (REWARDS_SYSTEM.experience >= image.exp && !REWARDS_SYSTEM.unlockedImages.includes(image.id)) {
             REWARDS_SYSTEM.unlockedImages.push(image.id);
             newlyUnlocked.push(image);
         }
@@ -661,7 +662,7 @@ function showGameMenu() {
                 console.log("Botón Álbum clickeado");
                 if (timers.gameMenu) clearTimeout(timers.gameMenu);
                 document.body.removeChild(menuContainer);
-                showPhotoAlbum();
+                showPhotoAlbum(true);
             });
         }
         
@@ -728,6 +729,8 @@ function toggleSleep() {
         showMessage("¡Buenos diotaaas! Que no es lo mismo que Buenos Idiotaaas");
         changeSprite(PET_STATES.NORMAL);
         updateStatusBars();
+        // La sorpresa del día no sale mientras duerme: puede salir al despertarla
+        checkSurpriseEvent();
     } else {
         // DORMIR
         console.log("Durmiendo al conejo");
@@ -1331,6 +1334,8 @@ function playFlappyRabbit() {
                 ">Cerrar</button>
             </div>
         `;
+        // El cartel se ocultó al empezar a jugar: hay que volver a mostrarlo
+        startMessage.style.display = 'block';
 
         // Solo una vez el exitBtn:
         const exitBtn = document.getElementById('flappy-exit-btn');
@@ -1519,44 +1524,28 @@ function playSnakeGame() {
         finishPlaying(true);
     });
     
+    // Cambiar de dirección. Se compara con la última dirección en la que se MOVIÓ
+    // (no con la última pulsada): así dos toques rápidos (↑ y ← yendo a la derecha)
+    // no hacen que la serpiente se dé la vuelta sobre sí misma.
+    const opposite = { up: 'down', down: 'up', left: 'right', right: 'left' };
+    let lastMoved = 'right';
+    function setDirection(newDir) {
+        if (gameRunning && newDir !== opposite[lastMoved]) direction = newDir;
+    }
+
     // Event listeners para controles táctiles
-    document.getElementById('snake-up').addEventListener('click', () => {
-        if (direction !== 'down') direction = 'up';
-    });
-    
-    document.getElementById('snake-down').addEventListener('click', () => {
-        if (direction !== 'up') direction = 'down';
-    });
-    
-    document.getElementById('snake-left').addEventListener('click', () => {
-        if (direction !== 'right') direction = 'left';
-    });
-    
-    document.getElementById('snake-right').addEventListener('click', () => {
-        if (direction !== 'left') direction = 'right';
-    });
-    
+    document.getElementById('snake-up').addEventListener('click', () => setDirection('up'));
+    document.getElementById('snake-down').addEventListener('click', () => setDirection('down'));
+    document.getElementById('snake-left').addEventListener('click', () => setDirection('left'));
+    document.getElementById('snake-right').addEventListener('click', () => setDirection('right'));
+
     // Event listener para controlar con teclado
     function handleKeyPress(e) {
         if (!gameRunning) return;
-        
-        switch(e.key) {
-            case 'ArrowUp':
-                e.preventDefault();
-                if (direction !== 'down') direction = 'up';
-                break;
-            case 'ArrowDown':
-                e.preventDefault();
-                if (direction !== 'up') direction = 'down';
-                break;
-            case 'ArrowLeft':
-                e.preventDefault();
-                if (direction !== 'right') direction = 'left';
-                break;
-            case 'ArrowRight':
-                e.preventDefault();
-                if (direction !== 'left') direction = 'right';
-                break;
+        const keys = { ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right' };
+        if (keys[e.key]) {
+            e.preventDefault();
+            setDirection(keys[e.key]);
         }
     }
     
@@ -1627,15 +1616,19 @@ function playSnakeGame() {
             case 'left': head.x--; break;
             case 'right': head.x++; break;
         }
-        
+        lastMoved = direction;
+
         // Comprobar colisión con los bordes
         if (head.x < 0 || head.x >= gridSize || head.y < 0 || head.y >= gridSize) {
             gameOver();
             return;
         }
-        
-        // Comprobar colisión con la propia serpiente
-        for (let segment of snake) {
+
+        // Comprobar colisión con la propia serpiente. La cola se mueve en este mismo
+        // paso (salvo si come), así que ir a la casilla de la cola no es chocar.
+        const willEat = head.x === food.x && head.y === food.y;
+        const body = willEat ? snake : snake.slice(0, -1);
+        for (let segment of body) {
             if (segment.x === head.x && segment.y === head.y) {
                 gameOver();
                 return;
@@ -1885,10 +1878,14 @@ function playMemoryGame() {
 console.log("Cargando PARTE 7 - Álbum de Fotos y Sistema de Guardado...");
 
 // Mostrar álbum de fotos
-function showPhotoAlbum() {
+// fromMenu: true si se abre desde el menú de Jugar (entonces al cerrar termina el "juego").
+// Si se abre desde el aviso de "recuerdo desbloqueado" puede haber un minijuego abierto
+// debajo, y cerrarlo no debe darlo por terminado ni dar la recompensa otra vez.
+function showPhotoAlbum(fromMenu = false) {
     console.log("Mostrando álbum de fotos");
-    
-    // Bloquear scroll de fondo
+
+    // Bloquear scroll de fondo (y recordar cómo estaba para dejarlo igual al cerrar)
+    const previousOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
     
     // Crear álbum
@@ -2032,8 +2029,8 @@ function showPhotoAlbum() {
         if (albumClosed) return;
         albumClosed = true;
         album.remove();
-        document.body.style.overflow = ''; // Restaurar scroll del body
-        finishPlaying(true);
+        document.body.style.overflow = previousOverflow; // Restaurar scroll del body
+        if (fromMenu) finishPlaying(true);
     }
     document.getElementById('close-album').addEventListener('click', closeAlbum);
     // Tocar el fondo oscuro también cierra el álbum
@@ -2195,15 +2192,24 @@ function checkSpecialDates() {
 
     if (anniversaryMessages[dateKey]) {
         console.log("Fecha especial detectada:", dateKey);
-        // Mostrar mensaje de fecha especial con confeti y corazones
+        const todayStr = today.toDateString();
+        // Mostrar mensaje de fecha especial con confeti y corazones (cada vez que abra ese día)
         setTimeout(() => {
+            // Regalo de experiencia solo una vez al día (antes se daba en cada apertura).
+            // Va antes del mensaje para que el aviso de "subiste de nivel" no lo tape.
+            let yaCelebrado = false;
+            try { yaCelebrado = localStorage.getItem('rachelLastSpecialDate') === todayStr; } catch (e) {}
+            if (!yaCelebrado) {
+                try { localStorage.setItem('rachelLastSpecialDate', todayStr); } catch (e) {}
+                addExperience(50);
+            }
             showMessage(`${anniversaryMessages[dateKey].title} ${anniversaryMessages[dateKey].message}`, 9000);
             launchConfetti();
             launchHearts();
-            // Regalo del día: desbloquea todos los recuerdos y da experiencia
-            addExperience(50);
         }, 2000);
+        return true;
     }
+    return false;
 }
 
 // Lanza confeti cayendo desde arriba
@@ -2544,15 +2550,17 @@ function initGame() {
             }
         }, 5000);
         
-        // Verificar si hay fechas especiales
-        checkSpecialDates();
+        // Verificar si hay fechas especiales. Ese día su mensaje es el protagonista:
+        // no se pisa con el saludo ni con la sorpresa (que podrá salir otro día)
+        const esFechaEspecial = checkSpecialDates();
+        ultimoDiaRevisado = new Date().toDateString();
 
         // Comprobar si toca un evento sorpresa aleatorio hoy
-        checkSurpriseEvent();
-        
+        if (!esFechaEspecial) checkSurpriseEvent();
+
         // Mostrar mensaje de bienvenida después de un momento
         setTimeout(() => {
-            if (!gameState.isSleeping) {
+            if (!gameState.isSleeping && !esFechaEspecial) {
                 showMessage("¡Hola! Estoy muy feliz de verte de nuevo. ¡Juguemos juntas!", 4000);
             }
         }, 2000);
@@ -2569,15 +2577,12 @@ function initGame() {
 // Flag para evitar que cleanup() re-guarde el estado tras un reset intencionado
 let isResetting = false;
 
-// Función de limpieza cuando se cierra la página
+// Guardar al cerrar u ocultar la página.
+// Antes también paraba todos los temporizadores, pero Safari puede "congelar" la página
+// y devolverla tal cual (al volver atrás, o al volver a la app): entonces las barras
+// se quedaban paradas y el botón de comer podía quedarse bloqueado. Si la página se
+// cierra de verdad, los temporizadores desaparecen solos.
 function cleanup() {
-    console.log("Limpiando recursos antes de cerrar...");
-
-    // Limpiar todos los temporizadores
-    Object.values(timers).forEach(timer => {
-        if (timer) clearInterval(timer);
-    });
-
     // Guardar estado final (salvo que estemos reseteando: si no, el reset no funcionaría)
     if (!isResetting) {
         saveGameState();
@@ -2588,6 +2593,34 @@ function cleanup() {
 // Event listeners para el ciclo de vida de la página
 window.addEventListener('beforeunload', cleanup);
 window.addEventListener('pagehide', cleanup);
+
+// Al volver a la app después de tenerla en segundo plano (el iPhone la mantiene en
+// memoria sin recargarla): aplicar el tiempo pasado fuera y, si ha cambiado el día,
+// revisar fechas especiales y la sorpresa diaria, igual que al abrirla de cero.
+let ultimoDiaRevisado = null;
+let ocultaDesdeJuego = null;
+document.addEventListener('visibilitychange', function () {
+    if (document.hidden) {
+        ocultaDesdeJuego = Date.now();
+        cleanup();
+        return;
+    }
+    try {
+        if (ocultaDesdeJuego && Date.now() - ocultaDesdeJuego > 8 * 60 * 60 * 1000) {
+            simulateTimeElapsed(Date.now() - ocultaDesdeJuego);
+            updateStatusBars();
+            saveGameState();
+        }
+        ocultaDesdeJuego = null;
+        const hoy = new Date().toDateString();
+        if (ultimoDiaRevisado && hoy !== ultimoDiaRevisado) {
+            ultimoDiaRevisado = hoy;
+            if (!checkSpecialDates()) checkSurpriseEvent();
+        }
+    } catch (e) {
+        console.error("Error al volver a la app:", e);
+    }
+});
 
 // Función para debugging - solo para desarrollo
 function debugInfo() {
