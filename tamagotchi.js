@@ -298,7 +298,8 @@ function changeSprite(state) {
             zzz.id = 'sleep-zzz';
             zzz.className = 'sleep-zzz';
             zzz.innerText = 'Zzz...';
-            document.body.appendChild(zzz);
+            // Dentro de la zona del conejo (no de toda la página) para que no tape las barras de arriba
+            (document.getElementById('pet-container') || document.body).appendChild(zzz);
         }
     } else {
         // Quitar overlay y zzz animado si existen
@@ -1005,6 +1006,10 @@ function playFlappyRabbit() {
         background: linear-gradient(to bottom, #87CEEB 0%, #98E4FF 100%);
         z-index: 1000;
         overflow: hidden;
+        touch-action: manipulation;
+        -webkit-user-select: none;
+        user-select: none;
+        -webkit-touch-callout: none;
     `;
 
     // Añadir elementos del juego, usando icon.png como sprite
@@ -1081,17 +1086,20 @@ function playFlappyRabbit() {
     document.body.appendChild(gameContainer);
     document.body.style.overflow = 'hidden';
 
-    // Ajusta la física para hacerlo más rápido y divertido
-    let gravity = 1.8;
+    // Física pensada para 60 fotogramas por segundo. Se corrige con el tiempo real entre
+    // fotogramas para que vaya igual de rápido en pantallas de 60, 90 o 120 Hz (iPhone Pro).
+    let gravity = 1.3;
     let velocity = 0;
-    let jumpPower = -18;
-    let pipeSpeed = 7;
+    let jumpPower = -15;
+    let pipeSpeed = 6;
     let rabbitPosition = window.innerHeight / 2;
     let pipes = [];
     let animationFrame;
     let lastPipeTime = 0;
+    let lastFrameTime = 0;
     let gameStarted = false;
     let gameOver = false;
+    let closed = false;
     let score = 0;
 
     const rabbit = document.getElementById('flappy-rabbit');
@@ -1099,15 +1107,11 @@ function playFlappyRabbit() {
     const startMessage = document.getElementById('flappy-start-message');
     const gameBoard = document.getElementById('flappy-game');
 
-    // SALTO ÚNICO (sin doble salto en móvil)
-    let lastJumpTime = 0;
+    // Salto: se escucha solo 'pointerdown' (vale para dedo y ratón), así no hay
+    // saltos dobles y se puede tocar tan rápido como se quiera
     function jump(e) {
-        // Evita doble salto causado por 'touchstart' + 'click'
-        const now = Date.now();
-        if (now - lastJumpTime < 300) return; // 300ms de margen para evitar doble salto
-        lastJumpTime = now;
-
-        if (e.target && e.target.id === 'close-flappy') return;
+        if (e.target && (e.target.id === 'close-flappy' || e.target.id === 'flappy-exit-btn')) return;
+        if (e.pointerType === 'touch' && e.cancelable) e.preventDefault();
         if (!gameStarted) {
             gameStarted = true;
             startMessage.style.display = 'none';
@@ -1124,11 +1128,13 @@ function playFlappyRabbit() {
         }
     }
     // Listeners
-    gameContainer.addEventListener('touchstart', jump, {passive: false});
-    gameContainer.addEventListener('click', jump);
+    gameContainer.addEventListener('pointerdown', jump, {passive: false});
 
-    // Cerrar juego
+    // Cerrar juego (puede llegar por varios botones/eventos: solo se ejecuta una vez)
     function closeGame() {
+        if (closed) return;
+        closed = true;
+        gameOver = true;
         cancelAnimationFrame(animationFrame);
         if (document.body.contains(gameContainer)) {
             document.body.removeChild(gameContainer);
@@ -1155,13 +1161,19 @@ function playFlappyRabbit() {
 
     // Bucle principal del juego y resto de lógica...
     function startGame() {
-        gameLoop();
+        lastFrameTime = performance.now();
+        // El primer obstáculo sale al cabo de 1 segundo (antes salía nada más empezar)
+        lastPipeTime = Date.now() - 600;
+        animationFrame = requestAnimationFrame(gameLoop);
     }
 
-    function gameLoop() {
+    function gameLoop(now) {
         if (gameOver) return;
-        velocity += gravity;
-        rabbitPosition += velocity;
+        // dt = 1 a 60 fps, 0.5 a 120 fps; se limita por si la app vuelve de segundo plano
+        const dt = Math.min(3, Math.max(0.25, (now - lastFrameTime) / (1000 / 60)));
+        lastFrameTime = now;
+        velocity += gravity * dt;
+        rabbitPosition += velocity * dt;
 
         // Limitar posición del conejo dentro del gameBoard
         const boardHeight = gameBoard.offsetHeight || window.innerHeight;
@@ -1184,7 +1196,7 @@ function playFlappyRabbit() {
         // Actualizar y comprobar obstáculos
         for (let i = pipes.length - 1; i >= 0; i--) {
             const pipe = pipes[i];
-            pipe.x -= pipeSpeed;
+            pipe.x -= pipeSpeed * dt;
             const pipeTopElement = document.getElementById(`${pipe.id}-top`);
             const pipeBottomElement = document.getElementById(`${pipe.id}-bottom`);
 
@@ -1198,11 +1210,13 @@ function playFlappyRabbit() {
                 const pipeBottomRect = pipeBottomElement.getBoundingClientRect();
                 const gameRect = gameBoard.getBoundingClientRect();
 
+                // Margen de 7px: el dibujo del conejo no llena toda su caja de 50px
+                const hit = 7;
                 const relRabbit = {
-                    left: rabbitRect.left - gameRect.left,
-                    right: rabbitRect.right - gameRect.left,
-                    top: rabbitRect.top - gameRect.top,
-                    bottom: rabbitRect.bottom - gameRect.top
+                    left: rabbitRect.left - gameRect.left + hit,
+                    right: rabbitRect.right - gameRect.left - hit,
+                    top: rabbitRect.top - gameRect.top + hit,
+                    bottom: rabbitRect.bottom - gameRect.top - hit
                 };
                 const relPipeTop = {
                     left: pipeTopRect.left - gameRect.left,
@@ -1253,7 +1267,7 @@ function playFlappyRabbit() {
     // Crear obstáculo
     function createPipe() {
         const pipeId = 'pipe-' + Date.now();
-        const gapHeight = 170;
+        const gapHeight = 180;
         const minHeight = 60;
         const maxHeight = (gameBoard.offsetHeight || window.innerHeight) - gapHeight - minHeight;
         const pipeTop = Math.floor(Math.random() * (maxHeight - minHeight)) + minHeight;
@@ -1325,15 +1339,7 @@ function playFlappyRabbit() {
         // Añadir experiencia basada en la puntuación
         const expGained = score * 5;
         addExperience(expGained);
-
-        // También permitir cerrar con el botón principal si sigue visible
-        if (closeBtn) {
-            closeBtn.addEventListener('click', closeGame);
-            closeBtn.addEventListener('touchend', function(e) {
-                e.preventDefault();
-                closeGame();
-            });
-        }
+        // (el botón "Cerrar Juego" ya tiene sus listeners desde el principio)
     }
 }
 // tamagotchi-fixed.js - PARTE 6: Juego Snake
@@ -1387,7 +1393,7 @@ function playSnakeGame() {
         ">Puntuación: 0</div>
         
         <!-- Controles táctiles -->
-        <div style="margin-bottom: 20px;">
+        <div id="snake-controls" style="margin-bottom: 20px;">
             <div style="display: flex; justify-content: center; margin-bottom: 5px;">
                 <button id="snake-up" class="snake-control" style="
                     width: 60px;
@@ -1919,7 +1925,7 @@ function showPhotoAlbum() {
           padding: 20px;
           position: relative;
       ">
-        <button id="close-album" style="position:absolute;top:15px;right:20px;font-size:22px;background:none;border:none;cursor:pointer;">✖</button>
+        <button id="close-album" style="position:sticky;top:0;float:right;z-index:2;width:38px;height:38px;margin:-6px -6px 0 0;font-size:22px;background:white;border:none;border-radius:50%;box-shadow:0 2px 6px rgba(0,0,0,0.15);cursor:pointer;">✖</button>
         <h2 style="color: #E53E3E; margin-bottom: 8px;">Nuestro Álbum de Recuerdos</h2>
         <p style="color: #333; font-weight: bold;">
           Has desbloqueado ${unlockedCount} de ${totalCount} recuerdos
@@ -2021,11 +2027,17 @@ function showPhotoAlbum() {
         }, { passive: false });
     }
 
-    document.getElementById('close-album').addEventListener('click', function() {
+    let albumClosed = false;
+    function closeAlbum() {
+        if (albumClosed) return;
+        albumClosed = true;
         album.remove();
         document.body.style.overflow = ''; // Restaurar scroll del body
         finishPlaying(true);
-    });
+    }
+    document.getElementById('close-album').addEventListener('click', closeAlbum);
+    // Tocar el fondo oscuro también cierra el álbum
+    album.addEventListener('click', function(e) { if (e.target === album) closeAlbum(); });
     console.log("Álbum de fotos mostrado exitosamente");
 }
 

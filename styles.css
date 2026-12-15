@@ -347,11 +347,11 @@ body {
     100% { transform: translateY(12px) scale(0.98); }
 }
 
-/* Zzz flotando cuando duerme */
+/* Zzz flotando cuando duerme: junto a la cabeza del conejo, dentro de #pet-container */
 .sleep-zzz {
     position: absolute;
-    left: 60%;
-    top: 5%;
+    left: calc(50% + 85px);
+    top: calc(50% - 120px);
     transform: translate(-50%, 0%);
     font-size: 2.2em;
     color: #888;
@@ -510,4 +510,17 @@ body {
     .btn-text {
         font-size: 10px;
     }
+}
+
+/* Snake en pantallas bajas (iPhone SE/8, ~667px de alto): compactar para que
+   el botón "Terminar Juego" no quede cortado por debajo */
+@media (max-height: 720px) {
+    #snake-game-container { padding: 14px !important; max-height: 98vh !important; }
+    #snake-game-container h2 { margin: 0 0 6px !important; font-size: 1.3em; }
+    #snake-game-container > p { display: none; }
+    #snake-game-board { margin-bottom: 8px !important; }
+    #snake-score { margin-bottom: 6px !important; }
+    #snake-controls { margin-bottom: 6px !important; }
+    #snake-game-container .snake-control { width: 52px !important; height: 52px !important; margin: 2px !important; }
+    #close-snake { margin-top: 2px !important; padding: 10px 22px !important; }
 }
